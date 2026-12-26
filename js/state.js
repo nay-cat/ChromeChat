@@ -9,5 +9,4 @@ export const state = {
     pendingFiles: [],
     isGenerating: false,
     modelReady: false,
-    selectedLang: localStorage.getItem('cc_lang') || 'en',
 };

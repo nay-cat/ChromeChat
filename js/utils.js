@@ -14,6 +14,17 @@ export function getLocalStorageSize() {
     }
 }
 
+export function getGpuName() {
+    try {
+        const gl = document.createElement('canvas').getContext('webgl');
+        const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+        return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null;
+    } catch (err) {
+        console.warn('WebGL GPU info unavailable:', err.message);
+        return null;
+    }
+}
+
 export async function rehydrateBlobsForDisplay(msg) {
     const hasBlobs = msg.attachments && msg.attachments.some(function (a) {
         return a.blobKey;
@@ -43,10 +54,10 @@ export async function rehydrateBlobsForExport(messages) {
         const attachments = await Promise.all(msg.attachments.map(async function (att) {
             if (!att.blobKey) return att;
 
-            const dataUrl = await loadBlob(att.blobKey);
+            const data = await loadBlob(att.blobKey);
             const copy = Object.assign({}, att);
             delete copy.blobKey;
-            copy.dataUrl = dataUrl;
+            copy[att.type === 'image' ? 'dataUrl' : 'textContent'] = data;
             return copy;
         }));
 
@@ -56,22 +67,16 @@ export async function rehydrateBlobsForExport(messages) {
 
 export async function storeBlobsFromImport(messages) {
     return Promise.all(messages.map(async function (msg) {
-        const hasInlineImages = msg.attachments && msg.attachments.some(function (a) {
-            return a.dataUrl;
-        });
+        if (!msg.attachments) return msg;
 
-        if (!hasInlineImages) return msg;
+        const attachments = await Promise.all(msg.attachments.map(async function (att) {
+            const data = att.dataUrl || att.textContent;
+            if (!data) return att;
 
-        const attachments = await Promise.all(msg.attachments.map(async function (att, index) {
-            if (att.type !== 'image' || !att.dataUrl) return att;
-
-            const blobKey = msg.id + '_' + index;
-            await saveBlob(blobKey, att.dataUrl);
-
-            const copy = Object.assign({}, att);
-            delete copy.dataUrl;
-            copy.blobKey = blobKey;
-            return copy;
+            // a new key, otherwise deleting this copy would delete the files of the original chat
+            const blobKey = crypto.randomUUID();
+            await saveBlob(blobKey, data);
+            return { name: att.name, type: att.type, blobKey };
         }));
 
         return Object.assign({}, msg, { attachments });

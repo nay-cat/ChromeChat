@@ -13,9 +13,12 @@ export function saveChats() {
 }
 
 function pruneOldestUntilFits() {
-    while (state.chats.length > 0) {
-        const removed = state.chats.pop();
-        deleteBlobs(collectBlobKeys(removed));
+    // never touches the open chat nor the newest one
+    for (const chat of state.chats.slice(1).reverse()) {
+        if (chat.id === state.activeChatId) continue;
+
+        state.chats = state.chats.filter(function (c) { return c !== chat; });
+        deleteBlobs(collectBlobKeys(chat));
 
         try {
             localStorage.setItem('cc_chats', JSON.stringify(state.chats));
@@ -24,8 +27,6 @@ function pruneOldestUntilFits() {
             console.warn('localStorage still full after pruning, continuing:', err.message);
         }
     }
-
-    localStorage.removeItem('cc_chats');
 }
 
 export function createChat(title) {

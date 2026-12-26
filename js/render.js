@@ -14,6 +14,7 @@ export async function renderMessages() {
 
     for (const msg of chat.messages) {
         const resolved = await rehydrateBlobsForDisplay(msg);
+        if (getActiveChat() !== chat) return; // another chat was opened while the images loaded
         appendMessageDOM(resolved);
     }
 
@@ -132,14 +133,7 @@ export function makeCopyButton(content) {
             btn.textContent = 'Copied!';
 
             setTimeout(function () {
-                btn.innerHTML = '';
-                const imgRestored = document.createElement('img');
-                imgRestored.src = './icons/copyIcon.svg';
-                imgRestored.alt = '';
-                imgRestored.width = 13;
-                imgRestored.height = 13;
-                btn.appendChild(imgRestored);
-                btn.appendChild(document.createTextNode(' Copy'));
+                btn.replaceChildren(img, ' Copy');
             }, 1800);
         });
     };

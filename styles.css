@@ -72,7 +72,8 @@ body { background: var(--bg-0); color: var(--t0); overflow: hidden; }
     z-index: 0;
 }
 
-@media (max-width: 768px) {
+/* below this width it covers the input box */
+@media (max-width: 1280px) {
     .logo-img { display: none; }
 }
 

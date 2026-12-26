@@ -3,12 +3,12 @@
 import { state } from './state.js';
 import { dom } from './dom.js';
 import { autoResize, updateSendBtn, showWelcome, showChat, updateStorageDisclaimer, startDino, stopDino } from './ui.js';
-import { getLocalStorageSize } from './utils.js';
-import { createChat, deleteChat, saveChats } from './chat.js';
+import { getLocalStorageSize, getGpuName } from './utils.js';
+import { deleteChat } from './chat.js';
 import { renderMessages } from './render.js';
 import { sendMessage } from './send.js';
 import { handleFiles, clearAttachments } from './files.js';
-import { initModel, destroyChatSession } from './model.js';
+import { initModel, destroyChatSession, browserName, modelName } from './model.js';
 import { exportChat, importChat } from './portability.js';
 import { loadSettings, saveSettings } from './settings.js';
 
@@ -41,7 +41,7 @@ dom.messageInput.addEventListener('input', function () {
 dom.messageInput.addEventListener('blur', stopDino);
 
 dom.messageInput.addEventListener('keydown', function (event) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         handleSend();
     }
@@ -104,7 +104,7 @@ dom.historyClose.addEventListener('click', function () {
 
 document.addEventListener('click', function (event) {
     const clickedOutside = !dom.historyDropdown.contains(event.target);
-    const clickedButton = event.target === dom.historyBtn;
+    const clickedButton = dom.historyBtn.contains(event.target);
 
     if (clickedOutside && !clickedButton) {
         dom.historyDropdown.classList.add('hidden');
@@ -166,6 +166,17 @@ function renderHistoryList() {
     }
 }
 
+// dompurify strips inline handlers, so the copy buttons of code blocks are handled here
+dom.messages.addEventListener('click', function (event) {
+    const btn = event.target.closest('.code-block .code-copy');
+    if (!btn) return;
+
+    navigator.clipboard.writeText(btn.closest('.code-block').querySelector('code').innerText).then(function () {
+        btn.textContent = 'Copied!';
+        setTimeout(function () { btn.textContent = 'Copy'; }, 1800);
+    });
+});
+
 dom.attachBtn.addEventListener('click', function () {
     dom.fileInput.click();
 });
@@ -211,11 +222,13 @@ dom.settingsPanel.addEventListener('click', function (event) {
 });
 
 dom.settingsSave.addEventListener('click', function () {
+    // empty fields are left out so loadSettings fills in the defaults
     saveSettings({
-        aiName:         dom.sAiName.value.trim()      || 'ChromeChat',
-        userName:       dom.sUserName.value.trim()     || 'You',
-        systemPrompt:   dom.sSystemPrompt.value.trim() || 'You are a helpful, concise assistant.',
-        welcomeMessage: dom.sWelcomeMsg.value.trim()   || 'Local AI with Gemini Nano. Works offline.',
+        aiName:         dom.sAiName.value.trim()       || undefined,
+        userName:       dom.sUserName.value.trim()     || undefined,
+        systemPrompt:   dom.sSystemPrompt.value.trim() || undefined,
+        welcomeMessage: dom.sWelcomeMsg.value.trim()   || undefined,
+        samplingMode:   dom.sSamplingMode.value,
     });
 
     applySettingsToUI();
@@ -232,13 +245,11 @@ dom.settingsReset.addEventListener('click', function () {
 dom.clearStorageBtn.addEventListener('click', function () {
     if (!confirm('Delete all chats? This cannot be undone.')) return;
 
-    for (const id of Object.keys(state.sessions)) {
-        destroyChatSession(id);
+    for (const chat of state.chats) {
+        destroyChatSession(chat.id);
+        deleteChat(chat.id);
     }
 
-    state.chats = [];
-    state.activeChatId = null;
-    saveChats();
     startNewChat();
     updateStorageDisclaimer();
     updateStorageInfo();
@@ -250,6 +261,7 @@ function openSettings() {
     dom.sUserName.value = settings.userName;
     dom.sSystemPrompt.value = settings.systemPrompt;
     dom.sWelcomeMsg.value = settings.welcomeMessage;
+    dom.sSamplingMode.value = settings.samplingMode;
     updateStorageInfo();
     populateDeviceSpecs();
     dom.settingsPanel.classList.remove('hidden');
@@ -293,8 +305,8 @@ async function populateDeviceSpecs() {
 
     await addBrowserSpecs(specs);
     addHardwareSpecs(specs);
-    await addGpuSpecs(specs);
-    await addModelSpecs(specs);
+    specs.push(['GPU', getGpuName() || 'unknown']);
+    specs.push(['Model', state.modelReady ? modelName + ' (on-device)' : 'Not loaded']);
 
     const grid = document.getElementById('device-specs');
     grid.innerHTML = '';
@@ -333,7 +345,7 @@ async function addBrowserSpecs(specs) {
         } else {
             version = 'unknown';
         }
-        specs.push(['Browser', 'Chrome ' + version]);
+        specs.push(['Browser', browserName + ' ' + version]);
 
         let platform = uaData.platform;
         if (info.platformVersion) {
@@ -373,30 +385,6 @@ function addHardwareSpecs(specs) {
     specs.push(['RAM', ramText]);
 }
 
-async function addGpuSpecs(specs) {
-    try {
-        const canvas = document.createElement('canvas');
-        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-        const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
-
-        if (ext) {
-            specs.push(['GPU', gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)]);
-        }
-    } catch (err) {
-        console.warn('WebGL GPU info unavailable:', err.message);
-    }
-}
-
-async function addModelSpecs(specs) {
-    let modelLabel;
-    if (state.modelReady) {
-        modelLabel = (self._ccLMIsEdge ? 'Phi' : 'Gemini Nano') + ' (on-device)';
-    } else {
-        modelLabel = 'Not loaded';
-    }
-    specs.push(['Model', modelLabel]);
-}
-
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
         const swUrl = new URL('../sw.js', import.meta.url).href;
@@ -404,6 +392,11 @@ if ('serviceWorker' in navigator) {
             console.warn('Service Worker registration failed:', err.message);
         });
     });
+}
+
+// origin trial or flag only for now: https://chromestatus.com/feature/6325545693478912
+if (self.LanguageModel?.prototype && 'samplingMode' in LanguageModel.prototype) {
+    dom.sSamplingGroup.classList.remove('hidden');
 }
 
 applySettingsToUI();

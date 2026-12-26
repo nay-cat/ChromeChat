@@ -28,6 +28,7 @@ const ASSETS = [
     BASE + '/js/chat.js',
     BASE + '/js/files.js',
     BASE + '/js/ui.js',
+    BASE + '/js/utils.js',
     BASE + '/js/state.js',
     BASE + '/js/dom.js',
     BASE + '/js/db.js',
@@ -64,9 +65,7 @@ self.addEventListener('fetch', function (event) {
 
     event.respondWith(
         caches.match(event.request).then(function (cached) {
-            if (cached) return cached;
-
-            return fetch(event.request).then(function (response) {
+            const fresh = fetch(event.request).then(function (response) {
                 if (response.ok) {
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then(function (cache) {
@@ -74,7 +73,15 @@ self.addEventListener('fetch', function (event) {
                     });
                 }
                 return response;
-            }).catch(function () {
+            });
+
+            // answer from the cache and refresh it, so a deploy arrives on the next visit
+            if (cached) {
+                event.waitUntil(fresh.catch(function () {}));
+                return cached;
+            }
+
+            return fresh.catch(function () {
                 if (event.request.destination === 'document') {
                     return caches.match(BASE + '/index.html');
                 }

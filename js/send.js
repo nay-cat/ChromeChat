@@ -4,10 +4,10 @@ import { state } from './state.js';
 import { dom } from './dom.js';
 import { truncate, scrollToBottom, updateSendBtn, showChat, autoResize, updateStorageDisclaimer } from './ui.js';
 import { createChat, getActiveChat, saveChats } from './chat.js';
-import { appendMessageDOM, appendStreamingMessage, makeCopyButton } from './render.js';
+import { appendMessageDOM, appendStreamingMessage, makeCopyButton, renderMessages } from './render.js';
 import { clearAttachments } from './files.js';
 import { saveBlob, loadBlob } from './db.js';
-import { getOrCreateChatSession } from './model.js';
+import { getChatSession, createChatSession, destroyChatSession, modelName } from './model.js';
 
 export async function sendMessage() {
     if (state.isGenerating || !state.modelReady) return;
@@ -17,6 +17,20 @@ export async function sendMessage() {
 
     if (!text && !files.length) return;
 
+    // set before the first await, otherwise a second enter sends the same message again
+    state.isGenerating = true;
+    updateSendBtn(state);
+
+    try {
+        await sendAndStream(text, files);
+    } finally {
+        state.isGenerating = false;
+        updateSendBtn(state);
+        scrollToBottom();
+    }
+}
+
+async function sendAndStream(text, files) {
     if (!state.activeChatId) {
         createChat(text || 'Attachments');
         dom.messages.innerHTML = '';
@@ -58,9 +72,6 @@ export async function sendMessage() {
     autoResize();
     clearAttachments();
 
-    state.isGenerating = true;
-    updateSendBtn(state);
-
     const aiMessage = {
         id: (Date.now() + 1).toString(),
         role: 'ai',
@@ -94,13 +105,16 @@ export async function sendMessage() {
     scrollToBottom();
 
     try {
-        const session = await getOrCreateChatSession(state.activeChatId);
+        let session = getChatSession(chat.id);
+        if (!session) {
+            session = await createChatSession(chat.id);
+            await restoreHistory(session, chat.messages.slice(0, -2));
+        }
 
-        session.addEventListener('contextoverflow', function onOverflow() {
+        session.oncontextoverflow = function () {
             const label = textEl.querySelector('.analyzing-label');
-            if (label) label.textContent = 'Document too large, working with partial content...';
-            session.removeEventListener('contextoverflow', onOverflow);
-        });
+            if (label) label.textContent = 'Context full, forgetting the oldest messages...';
+        };
 
         const promptContent = await buildPromptContent(userMessage);
         const stream = session.promptStreaming([{ role: 'user', content: promptContent }]);
@@ -116,10 +130,11 @@ export async function sendMessage() {
             scrollToBottom();
         }
 
+        aiMessage.content = accumulated;
+        saveChats();
+        updateStorageDisclaimer();
+
         dinoIndicator.remove();
-
-        await new Promise(function (resolve) { requestAnimationFrame(resolve); });
-
         textEl.style.opacity = '0';
         textEl.innerHTML = DOMPurify.sanitize(marked.parse(accumulated), { ADD_ATTR: ['class'] });
 
@@ -129,29 +144,56 @@ export async function sendMessage() {
             textEl.parentNode.appendChild(makeCopyButton(accumulated));
             scrollToBottom();
         });
-
-        aiMessage.content = accumulated;
-        saveChats();
-        updateStorageDisclaimer();
     } catch (err) {
         dinoIndicator.remove();
 
         let errorMessage;
         if (err.name === 'QuotaExceededError' || err.message.toLowerCase().includes('too large')) {
-            errorMessage = 'The attached content is too large for ' + (self._ccLMIsEdge ? 'Phi' : 'Gemini Nano') + '\'s context window. Try a shorter document or paste only the relevant section.';
+            errorMessage = 'The attached content is too large for ' + modelName + '\'s context window. Try a shorter document or paste only the relevant section.';
         } else {
             errorMessage = 'Error: ' + err.message;
+            destroyChatSession(chat.id); // it may be dead, the next message rebuilds it
         }
 
         textEl.textContent = errorMessage;
         aiMessage.content = textEl.textContent;
+        aiMessage.error = true;
         saveChats();
         updateStorageDisclaimer();
     }
 
-    state.isGenerating = false;
-    updateSendBtn(state);
-    scrollToBottom();
+    // the user left this chat and came back while it was generating
+    if (!textEl.isConnected && state.activeChatId === chat.id) renderMessages();
+}
+
+/* replays the saved chat into a new session, newest messages first until half of the context is used */
+async function restoreHistory(session, messages) {
+    const history = [];
+    let used = 0;
+
+    try {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            if (messages[i].error) {
+                i--; // skip the question that failed too
+                continue;
+            }
+
+            const content = await buildPromptContent(messages[i]);
+            if (!content.length) continue;
+
+            const prompt = { role: messages[i].role === 'user' ? 'user' : 'assistant', content };
+            used += await session.measureContextUsage([prompt]);
+            if (used > session.contextWindow / 2) break;
+            history.unshift(prompt);
+        }
+
+        // not initialPrompts, those are never evicted when the context fills up
+        for (const prompt of history) {
+            await session.append([prompt]);
+        }
+    } catch (err) {
+        console.warn('Could not restore the chat history:', err.message);
+    }
 }
 
 async function buildAttachments(files, messageId) {
@@ -159,16 +201,9 @@ async function buildAttachments(files, messageId) {
 
     for (let i = 0; i < files.length; i++) {
         const file = files[i];
-
-        if (file.type === 'image' && file.dataUrl) {
-            const blobKey = messageId + '_' + i;
-            await saveBlob(blobKey, file.dataUrl);
-            attachments.push({ name: file.name, type: 'image', blobKey });
-        } else {
-            const att = { name: file.name, type: file.type, textContent: file.textContent };
-            if (file.preAppended) att.preAppended = true;
-            attachments.push(att);
-        }
+        const blobKey = messageId + '_' + i;
+        await saveBlob(blobKey, file.type === 'image' ? file.dataUrl : file.textContent);
+        attachments.push({ name: file.name, type: file.type, blobKey });
     }
 
     return attachments;
@@ -183,20 +218,15 @@ async function buildPromptContent(userMessage) {
 
     if (userMessage.attachments) {
         for (const att of userMessage.attachments) {
-            if (att.type === 'image' && state.supportsImages) {
-                const dataUrl = att.blobKey ? await loadBlob(att.blobKey) : att.dataUrl;
-                if (dataUrl) {
-                    const blob = dataUrlToBlob(dataUrl);
-                    parts.push({ type: 'image', value: blob });
-                }
-            } else if (att.type === 'image' && !state.supportsImages) {
+            // older chats keep the file inline instead of in indexeddb
+            const data = att.blobKey ? await loadBlob(att.blobKey) : att.dataUrl || att.textContent;
+
+            if (att.type === 'image' && !state.supportsImages) {
                 parts.push({ type: 'text', value: '[Attached image: ' + att.name + ']' });
-            } else if (att.textContent) {
-                if (att.preAppended) {
-                    parts.push({ type: 'text', value: '[Refer to the previously loaded document: ' + att.name + ']' });
-                } else {
-                    parts.push({ type: 'text', value: '[Attached file: ' + att.name + ']\n' + att.textContent });
-                }
+            } else if (att.type === 'image' && data) {
+                parts.push({ type: 'image', value: await (await fetch(data)).blob() });
+            } else if (data) {
+                parts.push({ type: 'text', value: '[Attached file: ' + att.name + ']\n' + data });
             }
         }
     }
@@ -206,15 +236,4 @@ async function buildPromptContent(userMessage) {
     }
 
     return parts;
-}
-
-function dataUrlToBlob(dataUrl) {
-    const [header, base64] = dataUrl.split(',');
-    const mime = header.match(/:(.*?);/)[1];
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mime });
 }

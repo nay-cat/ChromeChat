@@ -9,6 +9,7 @@ export function setStatus(type, text) {
 }
 
 export function openModal(title, message) {
+    closeModal(); // hides whatever section the previous step left open
     dom.setupModal.classList.remove('hidden');
     dom.setupTitle.textContent = title;
     dom.setupMessage.textContent = message;
@@ -19,6 +20,7 @@ export function closeModal() {
     dom.setupError.classList.add('hidden');
     dom.setupLang.classList.add('hidden');
     dom.setupProgress.classList.add('hidden');
+    dom.compatBox.classList.add('hidden');
 }
 
 export function showError(msg) {
@@ -51,12 +53,6 @@ export function updateSendBtn(state) {
     const hasFiles = state.pendingFiles.length > 0;
     const canSend = (hasText || hasFiles) && state.modelReady && !state.isGenerating;
     dom.sendBtn.disabled = !canSend;
-}
-
-export function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
 }
 
 export function truncate(str, maxLength) {

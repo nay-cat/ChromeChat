@@ -33,6 +33,8 @@ export const dom = {
     sUserName: $('s-user-name'),
     sSystemPrompt: $('s-system-prompt'),
     sWelcomeMsg: $('s-welcome-msg'),
+    sSamplingGroup: $('s-sampling-group'),
+    sSamplingMode: $('s-sampling-mode'),
     settingsSave: $('settings-save'),
     settingsReset: $('settings-reset'),
     storageInfo: $('storage-info'),
@@ -48,4 +50,5 @@ export const dom = {
     setupDownloadBtn: $('setup-download-btn'),
     setupError: $('setup-error'),
     setupErrorMsg: $('setup-error-msg'),
+    compatBox: $('compat-box'),
 };

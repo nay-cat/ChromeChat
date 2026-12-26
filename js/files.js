@@ -2,8 +2,7 @@
 
 import { state } from './state.js';
 import { dom } from './dom.js';
-import { escapeHtml, truncate, updateSendBtn } from './ui.js';
-import { getOrCreateChatSession } from './model.js';
+import { truncate, updateSendBtn } from './ui.js';
 
 export async function handleFiles(fileList) {
     for (const file of fileList) {
@@ -16,7 +15,7 @@ export async function handleFiles(fileList) {
 
         if (file.type.startsWith('image/')) {
             entry.type = 'image';
-            entry.dataUrl = await readFileAs(file, 'dataURL');
+            entry.dataUrl = await readAsDataUrl(file);
         } else if (file.type === 'application/pdf') {
             entry.type = 'file';
 
@@ -28,16 +27,11 @@ export async function handleFiles(fileList) {
             } finally {
                 toast.remove();
             }
-
-            if (state.modelReady && state.activeChatId && entry.textContent) {
-                prependTextToSession(entry.textContent, file.name);
-                entry.preAppended = true;
-            }
         } else {
             entry.type = 'file';
 
             try {
-                entry.textContent = await readFileAs(file, 'text');
+                entry.textContent = await file.text();
             } catch {
                 entry.textContent = '[Could not read file]';
             }
@@ -50,19 +44,7 @@ export async function handleFiles(fileList) {
     updateSendBtn(state);
 }
 
-async function prependTextToSession(textContent, name) {
-    try {
-        const session = await getOrCreateChatSession(state.activeChatId);
-        await session.append([{
-            role: 'user',
-            content: '[Pre-loading document: ' + name + ']\n' + textContent,
-        }]);
-    } catch (err) {
-        console.warn('Could not pre-append document to session:', err.message);
-    }
-}
-
-function readFileAs(file, mode) {
+function readAsDataUrl(file) {
     return new Promise(function (resolve, reject) {
         const reader = new FileReader();
 
@@ -71,12 +53,7 @@ function readFileAs(file, mode) {
         };
 
         reader.onerror = reject;
-
-        if (mode === 'dataURL') {
-            reader.readAsDataURL(file);
-        } else {
-            reader.readAsText(file);
-        }
+        reader.readAsDataURL(file);
     });
 }
 
@@ -113,14 +90,7 @@ function showPdfToast(filename) {
 async function readPdf(file) {
     await loadPdfJs();
 
-    const arrayBuffer = await new Promise(function (resolve, reject) {
-        const reader = new FileReader();
-        reader.onload = function (e) { resolve(e.target.result); };
-        reader.onerror = reject;
-        reader.readAsArrayBuffer(file);
-    });
-
-    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
     const pageTexts = [];
 
     for (let i = 1; i <= pdf.numPages; i++) {
@@ -148,7 +118,10 @@ function renderAttachmentsPreview() {
         item.className = 'preview-item';
 
         if (file.type === 'image') {
-            item.innerHTML = `<img src="${file.dataUrl}" alt="${escapeHtml(file.name)}" />`;
+            const img = document.createElement('img');
+            img.src = file.dataUrl;
+            img.alt = file.name;
+            item.appendChild(img);
         } else {
             const filePreview = document.createElement('div');
             filePreview.className = 'preview-item-file';

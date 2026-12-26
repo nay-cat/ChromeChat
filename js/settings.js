@@ -4,7 +4,8 @@ const DEFAULTS = {
     aiName: 'ChromeChat',
     userName: 'You',
     systemPrompt: 'You are a helpful, concise assistant. Respond in the language the user writes in.',
-    welcomeMessage: 'Local AI with Gemini Nano. Works offline.',
+    welcomeMessage: 'Local AI in your browser. Works offline.',
+    samplingMode: 'balanced',
 };
 
 export function loadSettings() {

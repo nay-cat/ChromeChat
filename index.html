@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChromeChat</title>
+  <!-- origin trials, public by design and only valid on nay-cat.github.io -->
+  <!-- chrome, samplingMode, expires 2027-05-11 -->
+  <meta http-equiv="origin-trial" content="Ao4JicA+dk3i7Eupqw2RxlIKB4WLHdo42HJ2flO6M23MWaHvfYR1E4As8H+fg1woXjbTA1yMclikPKpJxIAtrAkAAABveyJvcmlnaW4iOiJodHRwczovL25heS1jYXQuZ2l0aHViLmlvOjQ0MyIsImZlYXR1cmUiOiJBSVByb21wdEFQSVBhcmFtcyIsImV4cGlyeSI6MTgwOTk5MzYwMCwiaXNTdWJkb21haW4iOnRydWV9" />
+  <!-- edge, the whole prompt api, expires 2027-03-26 -->
+  <meta http-equiv="origin-trial" content="AzbgyTki7x1FLw4M2k629sZN5+QVbG87JltjscBkB2gJdoxfDVj683jN7mtZdrOO6wqCQMJPE/35PXe1zHYajCYAAABpeyJvcmlnaW4iOiJodHRwczovL25heS1jYXQuZ2l0aHViLmlvOjQ0MyIsImZlYXR1cmUiOiJBSVByb21wdEFQSSIsImV4cGlyeSI6MTgwNjAyNTQ4MiwiaXNTdWJkb21haW4iOnRydWV9" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="./styles.css" />
@@ -56,7 +61,7 @@
             <img src="./icons/icon.svg" alt="ChromeChat" />
           </div>
           <h1 id="welcome-title">ChromeChat</h1>
-          <p id="welcome-subtitle">Local AI with Gemini Nano | works offline</p>
+          <p id="welcome-subtitle">Local AI in your browser. Works offline.</p>
           <div class="welcome-chips">
             <button class="chip" data-prompt="What can you do?">What can you do?</button>
             <button class="chip" data-prompt="Write me a short poem">Write a poem</button>
@@ -123,12 +128,26 @@
       <div class="settings-group">
         <label class="settings-label">System prompt</label>
         <textarea id="s-system-prompt" class="settings-textarea" rows="5" placeholder="You are a helpful assistant..."></textarea>
-        <p class="settings-hint">Defines the AI's personality. Restart the session after changing.</p>
+        <p class="settings-hint">Defines the AI's personality. Applies from your next message.</p>
+      </div>
+
+      <div class="settings-group hidden" id="s-sampling-group">
+        <label class="settings-label" for="s-sampling-mode">Creativity</label>
+        <select id="s-sampling-mode" class="settings-input">
+          <option value="most-predictable">Most predictable</option>
+          <option value="predictable">Predictable</option>
+          <option value="slightly-predictable">Slightly predictable</option>
+          <option value="balanced">Balanced</option>
+          <option value="slightly-creative">Slightly creative</option>
+          <option value="creative">Creative</option>
+          <option value="most-creative">Most creative</option>
+        </select>
+        <p class="settings-hint">Applies from your next message.</p>
       </div>
 
       <div class="settings-group">
         <label class="settings-label">Welcome message</label>
-        <input type="text" id="s-welcome-msg" class="settings-input" placeholder="Local AI with Gemini Nano..." />
+        <input type="text" id="s-welcome-msg" class="settings-input" placeholder="Local AI in your browser..." />
       </div>
 
       <div class="settings-actions">
@@ -175,7 +194,7 @@
         <img src="./icons/downloadIcon.svg" alt="" width="64" height="64" />
       </div>
       <h2 id="setup-title">Setting up ChromeChat</h2>
-      <p id="setup-message">Checking Gemini Nano availability...</p>
+      <p id="setup-message">Checking the model...</p>
 
       <div id="setup-progress" class="hidden">
         <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
@@ -184,46 +203,43 @@
 
       <div id="setup-lang" class="hidden">
         <p class="setup-section-label">Select languages</p>
-        <p class="setup-note" style="margin-bottom:10px;margin-top:0">Only English, Spanish and Japanese are currently supported by the model.</p>
+        <p class="setup-note" style="margin-bottom:10px;margin-top:0">Only English, Spanish, Japanese, German and French are currently supported by the model.</p>
         <div class="lang-grid" id="lang-grid">
           <label class="lang-check"><input type="checkbox" value="en" checked /> English</label>
           <label class="lang-check"><input type="checkbox" value="es" /> Spanish</label>
           <label class="lang-check"><input type="checkbox" value="ja" /> Japanese</label>
-        </div>
-
-        <div class="compat-box" id="compat-box">
-          <p class="compat-title">Hardware requirements</p>
-          <div class="compat-row" id="compat-gpu">
-            <span class="compat-dot"></span>
-            <span>GPU: checking...</span>
-          </div>
-          <div class="compat-row" id="compat-cpu">
-            <span class="compat-dot"></span>
-            <span>CPU: checking...</span>
-          </div>
-          <div class="compat-row">
-            <span class="compat-dot compat-ok"></span>
-            <span>Storage: 22 GB free required</span>
-          </div>
-          <div class="compat-row">
-            <span class="compat-dot compat-ok"></span>
-            <span>OS: Windows 10/11, macOS 13+, Linux</span>
-          </div>
+          <label class="lang-check"><input type="checkbox" value="de" /> German</label>
+          <label class="lang-check"><input type="checkbox" value="fr" /> French</label>
         </div>
 
         <button id="setup-download-btn" class="btn-primary" style="margin-top:16px;width:100%">Download model (~4 GB)</button>
         <p class="setup-note" style="margin-top:8px">Downloaded once. Works offline after that.</p>
       </div>
 
-      <div id="setup-actions" class="hidden">
-        <button id="setup-download-btn-simple" class="btn-primary">Download model (~4 GB)</button>
-        <p class="setup-note">Downloaded once. Works offline after that.</p>
-      </div>
-
       <div id="setup-error" class="hidden">
         <p id="setup-error-msg"></p>
         <div class="setup-error-actions">
           <a href="https://developer.chrome.com/docs/ai/get-started" target="_blank" class="btn-secondary">View requirements</a>
+        </div>
+      </div>
+
+      <div class="compat-box hidden" id="compat-box" style="margin-top:16px;text-align:left">
+        <p class="compat-title">Hardware requirements</p>
+        <div class="compat-row">
+          <span class="compat-dot compat-warn"></span>
+          <span id="compat-gpu"></span>
+        </div>
+        <div class="compat-row">
+          <span class="compat-dot" id="compat-cpu-dot"></span>
+          <span id="compat-cpu"></span>
+        </div>
+        <div class="compat-row">
+          <span class="compat-dot"></span>
+          <span>Storage: 22 GB free required</span>
+        </div>
+        <div class="compat-row">
+          <span class="compat-dot"></span>
+          <span>OS: Windows 10/11, macOS 13+, Linux</span>
         </div>
       </div>
     </div>
@@ -254,7 +270,7 @@
           return '<div class="code-block">'
             + '<div class="code-header">'
             + '<span class="code-lang">' + (lang || 'code') + '</span>'
-            + '<button class="code-copy" onclick="navigator.clipboard.writeText(this.closest(\'.code-block\').querySelector(\'code\').innerText).then(function(){var b=this;b.textContent=\'Copied!\';setTimeout(function(){b.textContent=\'Copy\';},1800)}.bind(this))">Copy</button>'
+            + '<button class="code-copy">Copy</button>'
             + '</div>'
             + '<pre><code class="hljs language-' + language + '">' + highlighted + '</code></pre>'
             + '</div>';

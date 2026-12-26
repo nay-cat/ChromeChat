@@ -4,33 +4,44 @@ import { state } from './state.js';
 import { dom } from './dom.js';
 import { setStatus, openModal, closeModal, showError, updateSendBtn } from './ui.js';
 import { loadSettings } from './settings.js';
+import { getGpuName } from './utils.js';
+
+// https://developer.chrome.com/docs/ai/prompt-api
+const MODEL_LANGS = ['en', 'es', 'ja', 'de', 'fr'];
+
+const isEdge = /Edg\//.test(navigator.userAgent);
+export const browserName = isEdge ? 'Edge' : 'Chrome';
+export const modelName = isEdge ? 'Edge AI' : 'Gemini Nano';
 
 export async function initModel() {
-    setStatus('checking', 'Checking model...');
-
-    const api = self.LanguageModel || (self.ai && self.ai.languageModel) || null;
-
     // https://stackoverflow.com/questions/4900436/how-to-detect-the-installed-chrome-version
-    if (!api) {
+    if (!self.LanguageModel) {
         setStatus('unavailable', 'API unavailable');
         const match = navigator.userAgent.match(/Chrom(e|ium)\/([0-9]+)\./);
-        const chromeVersion = match ? parseInt(match[2], 10) : null;
-        const versionLine = chromeVersion
-            ? 'Your Chrome version: ' + chromeVersion + ', required: 148+.'
-            : 'Could not detect your Chrome version (required: 148+).';
+        const required = isEdge ? '158+' : '148+';
+        const versionLine = match
+            ? 'Your ' + browserName + ' version: ' + match[2] + ', required: ' + required + '.'
+            : 'Could not detect your Chrome version (required: ' + required + ').';
+        const browserHelp = isEdge
+            ? 'Update Edge, or open edge://flags, search for "Prompt API", set it to "Enabled" and restart. '
+            : 'Make sure chrome://flags/#prompt-api-for-gemini-nano is not set to "Disabled". ' +
+              'Some Chromium-based browsers (Brave, Helium, etc.) may have disabled or removed this component, ' +
+              'check chrome://components and make sure "Optimization Guide On Device Model" is present and up to date. ' +
+              'See <a href="https://developer.chrome.com/docs/ai/built-in-apis" target="_blank" rel="noopener noreferrer">Chrome built-in AI docs</a> for more info. ';
         showError(
-            'LanguageModel API not found. ' + versionLine + ' ' +
-            'Make sure chrome://flags/#prompt-api-for-gemini-nano is set to "Enabled". ' +
-            'Some Chromium-based browsers (Brave, Hellium, etc..) may have disabled or removed this component' +
-            'check <a href="chrome://components" target="_blank" rel="noopener noreferrer">chrome://components</a> and make sure "Optimization Guide On Device Model" is present and up to date. ' +
-            'See <a href="https://developer.chrome.com/docs/ai/built-in-apis" target="_blank" rel="noopener noreferrer">Chrome built-in AI docs</a> for more info. ' +
+            'LanguageModel API not found. ' + versionLine + ' ' + browserHelp +
             'If you think this is a bug, please <a href="https://github.com/nay-cat/ChromeChat/issues" target="_blank" rel="noopener noreferrer">open an issue on GitHub</a>.'
         );
         return;
     }
 
-    self._ccLM = api;
-    self._ccLMIsEdge = /Edg\//.test(navigator.userAgent);
+    const keepWaitingBtn = document.createElement('button');
+    keepWaitingBtn.textContent = 'I am using Chrome, keep waiting';
+    keepWaitingBtn.className = 'btn-secondary';
+    keepWaitingBtn.onclick = function () {
+        closeModal();
+        setStatus('checking', 'Checking model...');
+    };
 
     const timeoutHandle = setTimeout(() => {
         setStatus('checking', 'Still checking...');
@@ -38,32 +49,29 @@ export async function initModel() {
             'ChromeChat detected the LanguageModel API but it is not responding. ' +
             'This usually happens with Chromium-based browsers (Brave, Helium, etc.) that expose the API but don\'t fully implement it, ' +
             'or with a modified version of Chrome where the underlying model component is missing or disabled. ' +
-            'Check <a href="chrome://components" target="_blank" rel="noopener noreferrer">chrome://components</a> and make sure "Optimization Guide On Device Model" is installed and up to date. ' +
+            'Check chrome://components and make sure "Optimization Guide On Device Model" is installed and up to date. ' +
             'If you think this is a bug, please <a href="https://github.com/nay-cat/ChromeChat/issues" target="_blank" rel="noopener noreferrer">open an issue on GitHub</a>.'
         );
-
-        const btn = document.createElement('button');
-        btn.textContent = 'I am using Chrome, keep waiting';
-        btn.className = 'btn-secondary';
-        btn.onclick = function () {
-            dom.setupModal.classList.add('hidden');
-            setStatus('checking', 'Checking model...');
-        };
-        dom.setupError.querySelector('.setup-error-actions').appendChild(btn);
+        dom.setupError.querySelector('.setup-error-actions').appendChild(keepWaitingBtn);
     }, 75000);
 
     try {
-        const langs = getSelectedLangs();
-        const availabilityParams = self._ccLMIsEdge ? {} : {
-            expectedInputs: [{ type: 'text', languages: langs }],
-            expectedOutputs: [{ type: 'text', languages: langs }],
-        };
-        const availability = await api.availability(availabilityParams);
+        let langs = getSelectedLangs();
+        let availability = await LanguageModel.availability(modelOptions(langs));
+
+        // a single unsupported language makes the whole request unavailable
+        if (availability === 'unavailable' && langs.join() !== 'en') {
+            langs = ['en'];
+            availability = await LanguageModel.availability(modelOptions(langs));
+        }
+
         clearTimeout(timeoutHandle);
+        keepWaitingBtn.remove();
 
         if (availability === 'unavailable') {
             setStatus('unavailable', 'Model unavailable');
-            showError((self._ccLMIsEdge ? 'The built-in model' : 'Gemini Nano') + ' is not available on this device. Check hardware requirements in Settings.');
+            showError(modelName + ' is not available on this device. Open ' + browserName.toLowerCase() + '://on-device-internals to see why.');
+            if (!isEdge) showCompatBox();
             return;
         }
 
@@ -74,13 +82,16 @@ export async function initModel() {
 
         if (availability === 'downloading') {
             setStatus('downloading', 'Downloading...');
-            await waitForDownload(langs);
+            openModal('Downloading model...', browserName + ' is downloading the model. This only happens once.');
+            // create() needs a user gesture until the download ends, so on page load we can only poll
+            setTimeout(initModel, 5000);
             return;
         }
 
-        await createNanoSession(langs);
+        await prepareModel(langs);
     } catch (err) {
         clearTimeout(timeoutHandle);
+        keepWaitingBtn.remove();
         setStatus('unavailable', 'Error');
         showError('Initialization error: ' + err.message);
     }
@@ -100,56 +111,25 @@ function getSelectedLangs() {
         }
     }
 
-    return ['en'];
+    // when the model is already installed the language picker never shows, so follow the browser
+    const browserLangs = navigator.languages
+        .map(function (lang) { return lang.split('-')[0]; })
+        .filter(function (lang) { return MODEL_LANGS.includes(lang); });
+    return [...new Set(['en', ...browserLangs])];
 }
 
-function saveSelectedLangs(langs) {
-    localStorage.setItem('cc_langs', JSON.stringify(langs));
-    state.selectedLang = langs[0];
-    localStorage.setItem('cc_lang', langs[0]);
-}
+/* availability() and create() must get the same options. edge does not document languages, so it gets none */
+function modelOptions(langs) {
+    if (isEdge) return {};
 
-async function waitForDownload(langs) {
-    openModal('Downloading model...', (self._ccLMIsEdge ? 'Your browser' : 'Chrome') + ' is downloading the model. This only happens once.');
-    dom.setupProgress.classList.remove('hidden');
-
-    try {
-        const session = await self._ccLM.create({
-            monitor: function (monitor) {
-                monitor.addEventListener('downloadprogress', function (event) {
-                    const pct = Math.round(event.loaded * 100);
-                    dom.progressFill.style.width = pct + '%';
-                    dom.progressText.textContent = pct + '%';
-                    setStatus('downloading', 'Downloading ' + pct + '%');
-                });
-            },
-        });
-
-        session.destroy();
-        dom.setupProgress.classList.add('hidden');
-        await createNanoSession(langs);
-    } catch (err) {
-        dom.setupProgress.classList.add('hidden');
-
-        const availability = await self._ccLM.availability({
-            expectedInputs: [{ type: 'text', languages: langs }],
-            expectedOutputs: [{ type: 'text', languages: langs }],
-        }).catch(() => 'unavailable');
-
-        if (availability === 'available') {
-            await createNanoSession(langs);
-        } else {
-            showError('Download failed: ' + err.message);
-        }
-    }
+    const text = [{ type: 'text', languages: langs }];
+    return { expectedInputs: text, expectedOutputs: text };
 }
 
 function showLangAndDownload() {
     setStatus('downloading', 'Model not downloaded');
     openModal('Download model', 'Choose the languages you need and download the model.');
     dom.setupLang.classList.remove('hidden');
-
-    populateCompatBox();
 
     const savedLangs = getSelectedLangs();
 
@@ -159,108 +139,33 @@ function showLangAndDownload() {
 
     dom.setupDownloadBtn.onclick = function () {
         const checked = Array.from(dom.langGrid.querySelectorAll('input:checked'));
-        const langs = checked.map(function (cb) { return cb.value; });
-        let finalLangs;
-        if (langs.length > 0) {
-            finalLangs = langs;
-        } else {
-            finalLangs = ['en'];
-        }
-        saveSelectedLangs(finalLangs);
-        downloadNano(finalLangs);
+        const langs = checked.length ? checked.map(function (cb) { return cb.value; }) : ['en'];
+        localStorage.setItem('cc_langs', JSON.stringify(langs));
+        downloadNano(langs);
     };
 }
 
-async function populateCompatBox() {
-    const gpuRow = document.getElementById('compat-gpu');
-    const cpuRow = document.getElementById('compat-cpu');
-
-    const ram = navigator.deviceMemory;
+function showCompatBox() {
     const cores = navigator.hardwareConcurrency;
-
-    let gpuVram = null;
-    let gpuName = null;
-
-    try {
-        const canvas = document.createElement('canvas');
-        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
-        const debugExt = gl && gl.getExtension('WEBGL_debug_renderer_info');
-        const memExt = gl && gl.getExtension('WEBGL_memory_info_CHROMIUM');
-
-        if (debugExt) {
-            gpuName = gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL);
-        }
-
-        if (memExt) {
-            gpuVram = gl.getParameter(memExt.GPU_MEMORY_INFO_DEDICATED_VIDMEM_NVX) / 1024;
-        }
-    } catch (err) {
-        console.warn('WebGL GPU info unavailable:', err.message);
-    }
-
+    const ram = navigator.deviceMemory;
     const cpuOk = ram >= 16 && cores >= 4;
 
-    if (gpuVram !== null) {
-        const gpuOk = gpuVram > 4096;
-        setCompatDot(gpuRow, gpuOk);
-        const vramGB = (gpuVram / 1024).toFixed(1);
-        let label;
-        if (gpuName) {
-            label = gpuName + ' (' + vramGB + ' GB VRAM, need >4 GB)';
-        } else {
-            label = vramGB + ' GB VRAM (need >4 GB)';
-        }
-        gpuRow.querySelector('span:last-child').textContent = 'GPU: ' + label;
-    } else {
-        setCompatDot(gpuRow, null);
-        let label;
-        if (gpuName) {
-            label = gpuName + ' (VRAM unknown, need >4 GB)';
-        } else {
-            label = 'Unable to detect GPU (need >4 GB VRAM)';
-        }
-        gpuRow.querySelector('span:last-child').textContent = 'GPU: ' + label;
-    }
-
-    setCompatDot(cpuRow, cpuOk);
-    let coresText;
-    if (cores) {
-        coresText = String(cores);
-    } else {
-        coresText = '?';
-    }
-    let ramText;
-    if (ram) {
-        ramText = String(ram);
-    } else {
-        ramText = '?';
-    }
-    cpuRow.querySelector('span:last-child').textContent = 'CPU: ' + coresText + ' cores, ' + ramText + ' GB RAM (need 4+ cores, 16+ GB)';
-}
-
-function setCompatDot(row, status) {
-    const dot = row.querySelector('.compat-dot');
-
-    if (status === null) {
-        dot.className = 'compat-dot compat-warn';
-    } else if (status === true) {
-        dot.className = 'compat-dot compat-ok';
-    } else {
-        dot.className = 'compat-dot compat-fail';
-    }
+    document.getElementById('compat-gpu').textContent =
+        'GPU: ' + (getGpuName() || 'not detected') + ' (need more than 4 GB of VRAM, the browser cannot read it)';
+    document.getElementById('compat-cpu').textContent =
+        'or CPU: ' + (cores || '?') + ' cores, ' + (ram || '?') + ' GB RAM (need 4+ cores, 16+ GB)';
+    document.getElementById('compat-cpu-dot').className = 'compat-dot ' + (cpuOk ? 'compat-ok' : 'compat-fail');
+    dom.compatBox.classList.remove('hidden');
 }
 
 async function downloadNano(langs) {
-    dom.setupLang.classList.add('hidden');
+    openModal('Downloading model...', 'This may take several minutes. You can keep this tab open.');
     dom.setupProgress.classList.remove('hidden');
-    dom.setupTitle.textContent = 'Downloading model...';
-    dom.setupMessage.textContent = 'This may take several minutes. You can keep this tab open.';
     setStatus('downloading', 'Downloading...');
 
     try {
-        const session = await self._ccLM.create({
-            expectedInputs: [{ type: 'text', languages: langs }],
-            expectedOutputs: [{ type: 'text', languages: langs }],
+        const session = await LanguageModel.create({
+            ...modelOptions(langs),
             monitor: function (monitor) {
                 monitor.addEventListener('downloadprogress', function (event) {
                     const pct = Math.round(event.loaded * 100);
@@ -272,65 +177,59 @@ async function downloadNano(langs) {
         });
 
         session.destroy();
-        dom.setupProgress.classList.add('hidden');
-        await createNanoSession(langs);
+        await prepareModel(langs);
     } catch (err) {
-        dom.setupProgress.classList.add('hidden');
-        showError('Download failed: ' + err.message);
+        showLangAndDownload();
+        dom.setupError.classList.remove('hidden');
+        dom.setupErrorMsg.textContent = 'Download failed: ' + err.message;
     }
 }
 
-async function createNanoSession(langs) {
-    try {
-        const settings = loadSettings();
+async function prepareModel(langs) {
+    state.sessionCreateParams = modelOptions(langs);
 
-        if (self._ccLMIsEdge) {
-            state.sessionCreateParams = {
-                initialPrompts: [{ role: 'system', content: settings.systemPrompt }],
-            };
-        } else {
-            const imageAvail = await self._ccLM.availability({
-                expectedInputs: [{ type: 'text', languages: langs }, { type: 'image' }],
-                expectedOutputs: [{ type: 'text', languages: langs }],
-            }).catch(() => 'unavailable');
-
-            state.sessionCreateParams = {
-                expectedInputs: imageAvail === 'available'
-                    ? [{ type: 'text', languages: langs }, { type: 'image' }]
-                    : [{ type: 'text', languages: langs }],
-                expectedOutputs: [{ type: 'text', languages: langs }],
-                initialPrompts: [{ role: 'system', content: settings.systemPrompt }],
-            };
-        }
-
-        state.supportsImages = state.sessionCreateParams.expectedInputs
-            ? state.sessionCreateParams.expectedInputs.some(function (i) { return i.type === 'image'; })
-            : false;
-
-        state.modelReady = true;
-        setStatus('ready', (self._ccLMIsEdge ? 'Phi' : 'Gemini Nano') + ' ready');
-        closeModal();
-        updateSendBtn(state);
-    } catch (err) {
-        setStatus('unavailable', 'Error');
-        showError('Could not create session: ' + err.message);
+    if (!isEdge) {
+        const withImages = {
+            ...state.sessionCreateParams,
+            expectedInputs: [...state.sessionCreateParams.expectedInputs, { type: 'image' }],
+        };
+        const imageAvail = await LanguageModel.availability(withImages).catch(() => 'unavailable');
+        state.supportsImages = imageAvail === 'available';
+        if (state.supportsImages) state.sessionCreateParams = withImages;
     }
+
+    state.modelReady = true;
+    setStatus('ready', modelName + ' ready');
+    closeModal();
+    updateSendBtn(state);
 }
 
-export async function getOrCreateChatSession(chatId) {
-    if (state.sessions[chatId]) {
-        return state.sessions[chatId];
-    }
+/* returns the live session of a chat, unless the settings it was created with changed */
+export function getChatSession(chatId) {
+    const current = state.sessions[chatId];
+    const { systemPrompt, samplingMode } = loadSettings();
+    const upToDate = current && current.systemPrompt === systemPrompt && current.samplingMode === samplingMode;
+    return upToDate ? current.session : null;
+}
 
-    const session = await self._ccLM.create(state.sessionCreateParams);
-    state.sessions[chatId] = session;
+export async function createChatSession(chatId) {
+    // each session keeps its context in memory and can be rebuilt from the saved chat, so only one stays alive
+    Object.keys(state.sessions).forEach(destroyChatSession);
+
+    const { systemPrompt, samplingMode } = loadSettings();
+    const session = await LanguageModel.create({
+        ...state.sessionCreateParams,
+        samplingMode, // browsers without it ignore the option
+        initialPrompts: [{ role: 'system', content: systemPrompt }],
+    });
+    state.sessions[chatId] = { session, systemPrompt, samplingMode };
     return session;
 }
 
 export function destroyChatSession(chatId) {
-    const session = state.sessions[chatId];
-    if (session) {
-        session.destroy();
+    const current = state.sessions[chatId];
+    if (current) {
+        current.session.destroy();
         delete state.sessions[chatId];
     }
 }
