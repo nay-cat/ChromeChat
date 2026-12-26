@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ChromeChat</title>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#202124" media="(prefers-color-scheme: dark)" />
   <!-- origin trials, public by design and only valid on nay-cat.github.io -->
   <!-- chrome, samplingMode, expires 2027-05-11 -->
   <meta http-equiv="origin-trial" content="Ao4JicA+dk3i7Eupqw2RxlIKB4WLHdo42HJ2flO6M23MWaHvfYR1E4As8H+fg1woXjbTA1yMclikPKpJxIAtrAkAAABveyJvcmlnaW4iOiJodHRwczovL25heS1jYXQuZ2l0aHViLmlvOjQ0MyIsImZlYXR1cmUiOiJBSVByb21wdEFQSVBhcmFtcyIsImV4cGlyeSI6MTgwOTk5MzYwMCwiaXNTdWJkb21haW4iOnRydWV9" />
@@ -30,22 +32,10 @@
         </div>
       </div>
       <div class="topbar-right">
-        <button id="history-btn" title="Recent chats">
-          <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-          History
-        </button>
-        <button id="new-chat-btn" title="New chat">
-          <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-          New chat
-        </button>
-        <button id="import-btn" title="Import .crchat">
-          <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Import
-        </button>
-        <button id="export-btn" title="Export chat as .crchat" disabled>
-          <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          Export
-        </button>
+        <button id="history-btn" title="Recent chats">History</button>
+        <button id="new-chat-btn" title="New chat">New chat</button>
+        <button id="import-btn" title="Import .crchat">Import</button>
+        <button id="export-btn" title="Export chat as .crchat" disabled>Export</button>
         <button id="settings-btn" title="Settings">
           <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
@@ -58,11 +48,12 @@
       <div id="welcome-screen">
         <div class="welcome-content">
           <div class="welcome-icon">
-            <img src="./icons/icon.svg" alt="ChromeChat" />
+            <img src="./icons/dinosaur.svg" alt="" />
           </div>
           <h1 id="welcome-title">ChromeChat</h1>
           <p id="welcome-subtitle">Local AI in your browser. Works offline.</p>
           <div class="welcome-chips">
+            <span>Try:</span>
             <button class="chip" data-prompt="What can you do?">What can you do?</button>
             <button class="chip" data-prompt="Write me a short poem">Write a poem</button>
             <button class="chip" data-prompt="Summarize this text for me">Summarize text</button>
@@ -102,8 +93,6 @@
     </main>
 
   </div>
-
-  <img src="./icons/chromeChatLogo.svg" alt="" class="logo-img" aria-hidden="true" />
 
   <!-- Settings panel -->
   <div id="settings-panel" class="panel hidden">

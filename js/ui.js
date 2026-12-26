@@ -1,6 +1,7 @@
 /* shared ui helpers: modal open/close, status indicator, scroll, input resize, dino animation, storage disclaimer */
 
 import { dom } from './dom.js';
+import { state } from './state.js';
 import { getLocalStorageSize } from './utils.js';
 
 export function setStatus(type, text) {
@@ -83,6 +84,6 @@ export function startDino() {
 
 export function stopDino() {
     dinoStopTimer = setTimeout(function () {
-        dom.dinoRunner.classList.remove('running');
+        if (!state.isGenerating) dom.dinoRunner.classList.remove('running');
     }, 800);
 }

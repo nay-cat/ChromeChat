@@ -2,7 +2,7 @@
 
 import { state } from './state.js';
 import { dom } from './dom.js';
-import { truncate, scrollToBottom, updateSendBtn, showChat, autoResize, updateStorageDisclaimer } from './ui.js';
+import { truncate, scrollToBottom, updateSendBtn, showChat, autoResize, updateStorageDisclaimer, startDino, stopDino } from './ui.js';
 import { createChat, getActiveChat, saveChats } from './chat.js';
 import { appendMessageDOM, appendStreamingMessage, makeCopyButton, renderMessages } from './render.js';
 import { clearAttachments } from './files.js';
@@ -20,12 +20,14 @@ export async function sendMessage() {
     // set before the first await, otherwise a second enter sends the same message again
     state.isGenerating = true;
     updateSendBtn(state);
+    startDino();
 
     try {
         await sendAndStream(text, files);
     } finally {
         state.isGenerating = false;
         updateSendBtn(state);
+        stopDino();
         scrollToBottom();
     }
 }
@@ -87,19 +89,11 @@ async function sendAndStream(text, files) {
         return a.name && a.name.toLowerCase().endsWith('.pdf');
     });
 
-    const dinoIndicator = document.createElement('img');
-    dinoIndicator.src = './icons/dinosaur.svg';
-    dinoIndicator.className = 'dino-typing';
-    dinoIndicator.alt = '';
-
     if (hasPdf) {
         const analyzingLabel = document.createElement('span');
         analyzingLabel.className = 'analyzing-label';
         analyzingLabel.textContent = 'Analyzing document...';
         textEl.appendChild(analyzingLabel);
-        textEl.appendChild(dinoIndicator);
-    } else {
-        textEl.appendChild(dinoIndicator);
     }
 
     scrollToBottom();
@@ -126,7 +120,7 @@ async function sendAndStream(text, files) {
             const label = textEl.querySelector('.analyzing-label');
             if (label) label.remove();
 
-            textEl.insertBefore(document.createTextNode(delta), dinoIndicator);
+            textEl.append(delta);
             scrollToBottom();
         }
 
@@ -134,7 +128,6 @@ async function sendAndStream(text, files) {
         saveChats();
         updateStorageDisclaimer();
 
-        dinoIndicator.remove();
         textEl.style.opacity = '0';
         textEl.innerHTML = DOMPurify.sanitize(marked.parse(accumulated), { ADD_ATTR: ['class'] });
 
@@ -145,8 +138,6 @@ async function sendAndStream(text, files) {
             scrollToBottom();
         });
     } catch (err) {
-        dinoIndicator.remove();
-
         let errorMessage;
         if (err.name === 'QuotaExceededError' || err.message.toLowerCase().includes('too large')) {
             errorMessage = 'The attached content is too large for ' + modelName + '\'s context window. Try a shorter document or paste only the relevant section.';

@@ -21,22 +21,6 @@ export async function renderMessages() {
     scrollToBottom();
 }
 
-function makeAvatar(isUser, name) {
-    const avatar = document.createElement('div');
-    avatar.className = 'message-avatar';
-
-    if (isUser) {
-        avatar.textContent = name.charAt(0).toUpperCase();
-    } else {
-        const img = document.createElement('img');
-        img.src = './icons/dinosaur.svg';
-        img.alt = 'AI';
-        avatar.appendChild(img);
-    }
-
-    return avatar;
-}
-
 function createMessageShell(role, name) {
     const settings = loadSettings();
     const isUser = role === 'user';
@@ -57,7 +41,6 @@ function createMessageShell(role, name) {
 
     body.appendChild(nameEl);
     body.appendChild(textEl);
-    messageEl.appendChild(makeAvatar(isUser, resolvedName));
     messageEl.appendChild(body);
     dom.messages.appendChild(messageEl);
 

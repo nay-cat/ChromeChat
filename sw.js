@@ -10,7 +10,6 @@ const ASSETS = [
     BASE + '/404.html',
     BASE + '/icons/icon.svg',
     BASE + '/icons/dinosaur.svg',
-    BASE + '/icons/chromeChatLogo.svg',
     BASE + '/icons/copyIcon.svg',
     BASE + '/icons/fileIcon.svg',
     BASE + '/icons/documentIcon.svg',
